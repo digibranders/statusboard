@@ -7,8 +7,8 @@ const ADMIN = [
     /^\/errors\/projects\/\d+\/(settings|setup)/,
 ];
 const EDIT = [/^\/(add|add-websites|edit|clone|add-maintenance)(\/|$)/, /^\/maintenance\/(edit|clone)\//];
-const FOLLOW = /^\/(dashboard|list|incidents)(\/|$)/;
-const PERSONAL_SETTINGS = ["appearance", "security", "mobile-app", "about"];
+const FOLLOW = /^\/(dashboard|list|incidents|mobile-app)(\/|$)/;
+const PERSONAL_SETTINGS = ["appearance", "security", "about"];
 
 /**
  * Whether a screen is of any use to someone. Keep it in step with server/team/gate.js, which is what protects the data.

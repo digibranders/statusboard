@@ -108,6 +108,15 @@
             <span class="ui-sidebar__link-text">{{ $t("Maintenance") }}</span>
         </router-link>
         <router-link
+            to="/mobile-app"
+            class="ui-sidebar__link"
+            active-class="ui-sidebar__link--active"
+            :title="collapsed ? $t('Mobile app') : null"
+        >
+            <font-awesome-icon icon="mobile-alt" />
+            <span class="ui-sidebar__link-text">{{ $t("Mobile app") }}</span>
+        </router-link>
+        <router-link
             :to="settingsTo"
             class="ui-sidebar__link"
             active-class="ui-sidebar__link--active"

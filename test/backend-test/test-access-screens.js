@@ -14,9 +14,9 @@ test("screens follow the role", () => {
     assert.ok(["/dashboard/4", "/servers", "/errors/projects", "/settings/security"].every(may("viewer")));
     assert.ok(!["/add", "/add?type=server-metric&server=1", "/maintenance/edit/1", "/settings/tags"].some(may("viewer")));
 
-    assert.ok(["/incidents/3", "/settings/mobile-app"].every(may("notify")));
-    assert.ok(!["/errors", "/servers", "/reports"].some(may("notify")));
+    assert.ok(["/incidents/3", "/mobile-app"].every(may("notify")));
+    assert.ok(!["/errors", "/servers", "/reports", "/settings/mobile-app"].some(may("notify")));
 
-    assert.ok(["/projects", "/errors", "/errors/12", "/list"].every(may("viewer", ["Acme"])));
+    assert.ok(["/projects", "/errors", "/errors/12", "/list", "/mobile-app"].every(may("viewer", ["Acme"])));
     assert.ok(!["/servers", "/errors/projects", "/errors/releases", "/errors/speed", "/reports", "/add"].some(may("member", ["Acme"])));
 });

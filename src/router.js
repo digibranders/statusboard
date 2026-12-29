@@ -62,6 +62,7 @@ import Proxies from "./components/settings/Proxies.vue";
 import About from "./components/settings/About.vue";
 import RemoteBrowsers from "./components/settings/RemoteBrowsers.vue";
 import MobileApp from "./components/settings/MobileApp.vue";
+const Phones = () => import("./pages/Phones.vue");
 const Team = () => import("./components/settings/Team.vue");
 const Escalation = () => import("./components/settings/Escalation.vue");
 
@@ -127,6 +128,10 @@ const routes = [
                     {
                         path: "/reports",
                         component: Reports,
+                    },
+                    {
+                        path: "/mobile-app",
+                        component: Phones,
                     },
                     {
                         // Also takes an incident key such as 12@2026-12-20 22:56:01.123, which alerts carry

@@ -27,6 +27,12 @@ Once the pipeline in `docs/deploy.md` is set up, a merge to `main` deploys by it
 - Runners: each repo webhook sends `workflow_job` (jobs) and `workflow_run` (title, number, who started it). Job logs and live steps need a read-only GitHub token (fine-grained, Actions: read), saved on the machine's page and stored encrypted. Logs are fetched when opened, never stored, and only admins can read them.
 - Push: the Firebase service account for project `status-board-1` is saved in Settings, Mobile app (stored encrypted, do not keep the JSON on disk). Android phones register by signing in to the app. The iPhone (APNs) key is not set.
 
+### Phone app releases
+
+- Android only. A merge to `main` that changes `mobile/` builds the APK and publishes it as an `app-v<version>` GitHub release.
+- iPhone is on hold (owner's decision, 2026-12-23): there is no paid Apple Developer account. Do not start an iPhone build or release until the owner says so. The app runs in the iPhone simulator, but `mobile/eas.json` has no iPhone settings and Expo has no Apple team or past iPhone builds.
+- To pick it up again: the owner enrols with Apple and signs in to connect the account to Expo, then add the iPhone build settings, release through TestFlight first, and save an APNs key in Settings, Mobile app for alerts.
+
 ### Error projects
 
 Error projects are rows in `error_project`. The DSN is `https://<public_key>@statusboard.fynix.digital/<id>`, and every project alerts through both channels. A project row can be recreated with the same id and key to keep an app's existing DSN working.
