@@ -58,6 +58,7 @@ describe("mobile socket handler", () => {
         for (const [event, args] of [
             ["getMobilePushStatus", []],
             ["getMobileDevices", []],
+            ["getMobileAppRelease", []],
             ["saveMobilePushServiceAccount", [accountJson]],
             ["clearMobilePushServiceAccount", []],
             ["saveMobileApnsConfig", [{}]],
@@ -76,6 +77,14 @@ describe("mobile socket handler", () => {
         const result = await fakeSocket({ id: "admin-1", role: "admin" }).emit("getMobilePushStatus");
 
         assert.deepStrictEqual(result, { ok: true, status: { configured: false }, apns: { configured: false } });
+    });
+
+    test("getMobileAppRelease tells the newest app version, or null while it is unknown", async () => {
+        const ask = (latest) =>
+            fakeSocket({ id: "member-1", role: "user" }, { appUpdate: { getLatest: async () => latest } }).emit("getMobileAppRelease");
+
+        assert.deepStrictEqual(await ask({ version: "0.1.8", notes: "Faster alerts" }), { ok: true, version: "0.1.8" });
+        assert.deepStrictEqual(await ask(null), { ok: true, version: null });
     });
 
     describe("phones of a team", () => {

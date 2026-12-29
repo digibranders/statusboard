@@ -3,6 +3,10 @@ const { log } = require("../../src/util");
 const pushSettings = require("../mobile/push-settings");
 const { listTeamDevices, removeDevice, removeTeamDevice } = require("../mobile/devices");
 const { acknowledge, snooze } = require("../mobile/ack");
+const { getDefaultAppUpdateChecker } = require("../mobile/app-update");
+
+/** GitHub allows 60 requests an hour without a token, so the version on the page may be this old */
+const RELEASE_MAX_AGE_MS = 5 * 60 * 1000;
 
 /**
  * Hide what a client must never receive. The push token identifies a phone to Firebase.
@@ -41,9 +45,14 @@ function checkAdmin(socket) {
  * @param {object} options Options
  * @param {() => {onSilenced: (userId: string) => Promise<void>}} options.engine Returns the alarm engine, looked up when
  * first needed. Defaults to the process-wide engine.
+ * @param {{getLatest: (maxAgeMs: number) => Promise<?object>}} options.appUpdate Source of the latest app release,
+ * defaults to the process-wide checker
  * @returns {void}
  */
-function mobileSocketHandler(socket, { engine = () => require("../mobile/alarm").getAlarmEngine() } = {}) {
+function mobileSocketHandler(
+    socket,
+    { engine = () => require("../mobile/alarm").getAlarmEngine(), appUpdate = getDefaultAppUpdateChecker() } = {}
+) {
     const accountId = () => socket.access?.accountId ?? socket.userID;
 
     /**
@@ -72,6 +81,10 @@ function mobileSocketHandler(socket, { engine = () => require("../mobile/alarm")
     // Admins look after the phones of the whole team, everyone else after their own
     handle("getMobileDevices", async () => ({
         devices: (await listTeamDevices(socket.userID, isAdmin(socket) ? null : accountId())).map(publicDevice),
+    }));
+
+    handle("getMobileAppRelease", async () => ({
+        version: (await appUpdate.getLatest(RELEASE_MAX_AGE_MS))?.version ?? null,
     }));
 
     handle("saveMobilePushServiceAccount", async (accountJson) => {

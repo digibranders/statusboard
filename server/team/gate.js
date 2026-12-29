@@ -9,6 +9,7 @@ const { writeAudit } = require("./audit");
 const BASIC = [
     "disconnectOtherSocketClients",
     "getMarkers",
+    "getMobileAppRelease",
     "getMobileDevices",
     "getMobilePushStatus",
     "getMonitor",
@@ -234,6 +235,7 @@ const SCOPED = {
     getErrorProjects: always,
     getErrorViews: always,
     getMarkers: ([what], scope) => !what?.serverId && seesMonitor(scope, what?.monitorId),
+    getMobileAppRelease: always,
     // The handler gives everyone but admins only their own phones
     getMobileDevices: always,
     getMobilePushStatus: always,

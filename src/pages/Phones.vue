@@ -6,10 +6,11 @@
             <AppCard>
                 <div class="ui-phones__get">
                     <div class="ui-phones__get-text">
-                        <h2 class="ui-phones__title">{{ $t("mobileAppGetTitle") }}</h2>
-                        <p class="ui-phones__help">
-                            {{ $root.isMobile ? $t("mobileAppGetHelpPhone") : $t("mobileAppGetHelp") }}
-                        </p>
+                        <div class="ui-phones__get-title">
+                            <h2 class="ui-phones__title">{{ $t("mobileAppGetTitle") }}</h2>
+                            <AppBadge v-if="version">{{ $t("mobileAppLatest", { version }) }}</AppBadge>
+                        </div>
+                        <p class="ui-phones__help">{{ $t("mobileAppGetHelp") }}</p>
                         <div class="ui-phones__get-actions">
                             <AppButton :href="apkUrl">
                                 <template #icon><font-awesome-icon icon="arrow-alt-circle-down" /></template>
@@ -19,16 +20,18 @@
                         </div>
                         <p class="ui-phones__help">{{ $t("mobileAppNoIphone") }}</p>
                     </div>
-                    <vue-qrcode
-                        v-if="!$root.isMobile"
-                        class="ui-phones__qr"
-                        :value="apkUrl"
-                        :alt="$t('mobileAppQr')"
-                        type="image/png"
-                        :margin="2"
-                        :width="288"
-                        :color="{ dark: '#000000ff', light: '#ffffffff' }"
-                    />
+                    <figure v-if="!$root.isMobile" class="ui-phones__scan">
+                        <vue-qrcode
+                            class="ui-phones__qr"
+                            :value="apkUrl"
+                            :alt="$t('mobileAppQr')"
+                            type="image/png"
+                            :margin="2"
+                            :width="288"
+                            :color="{ dark: '#000000ff', light: '#ffffffff' }"
+                        />
+                        <figcaption>{{ $t("mobileAppQrCaption") }}</figcaption>
+                    </figure>
                 </div>
             </AppCard>
 
@@ -100,6 +103,7 @@ export default {
         return {
             apkUrl: APK_URL,
             releaseUrl: RELEASE_URL,
+            version: null,
             devices: null,
             loadError: "",
             removing: null,
@@ -107,6 +111,10 @@ export default {
     },
     mounted() {
         this.load();
+        // The link works without the version, so a failed check only leaves the version out
+        this.$root.getSocket().emit("getMobileAppRelease", (res) => {
+            this.version = res.ok ? res.version : null;
+        });
     },
     methods: {
         /**
@@ -202,6 +210,13 @@ export default {
     min-width: 0;
 }
 
+.ui-phones__get-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+}
+
 .ui-phones__get-actions {
     display: flex;
     flex-wrap: wrap;
@@ -216,8 +231,22 @@ export default {
     text-decoration: underline;
 }
 
-.ui-phones__qr {
+.ui-phones__scan {
     flex-shrink: 0;
+    width: 9rem;
+    margin: 0;
+    font-size: var(--text-size-caption);
+    line-height: 1.4;
+    text-align: center;
+    color: var(--text-secondary);
+}
+
+.ui-phones__scan figcaption {
+    margin-top: var(--space-2);
+    text-wrap: balance;
+}
+
+.ui-phones__qr {
     width: 9rem;
     height: 9rem;
     border-radius: var(--radius-control);

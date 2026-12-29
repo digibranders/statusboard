@@ -142,6 +142,17 @@ describe("app update checker cache", () => {
         assert.strictEqual(state.fetches, 2);
     });
 
+    test("fetches again within the hour for a caller that wants a fresher answer", async () => {
+        const { checker, state } = fakeChecker();
+        await checker.getLatest();
+        state.releases = [release("app-v1.1.0", appAssets("1.1.0"))];
+        state.now += 5000;
+
+        assert.strictEqual((await checker.getLatest(5001)).version, "1.0.0");
+        assert.strictEqual((await checker.getLatest(5000)).version, "1.1.0");
+        assert.strictEqual(state.fetches, 2);
+    });
+
     test("keeps the last good value when GitHub fails, and waits an hour before asking again", async () => {
         const { checker, state } = fakeChecker();
         const good = await checker.getLatest();
