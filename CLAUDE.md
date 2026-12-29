@@ -29,7 +29,7 @@ Once the pipeline in `docs/deploy.md` is set up, a merge to `main` deploys by it
 
 ### Phone app releases
 
-- Android only. A merge to `main` that changes `mobile/` builds the APK and publishes it as an `app-v<version>` GitHub release.
+- Android only. A merge to `main` that changes `mobile/` builds the APK and publishes it as an `app-v<version>` release in the public repo `digibranders/statusboard-app`, which holds releases only. Setup is in `mobile/README.md`.
 - iPhone is on hold (owner's decision, 2026-12-23): there is no paid Apple Developer account. Do not start an iPhone build or release until the owner says so. The app runs in the iPhone simulator, but `mobile/eas.json` has no iPhone settings and Expo has no Apple team or past iPhone builds.
 - To pick it up again: the owner enrols with Apple and signs in to connect the account to Expo, then add the iPhone build settings, release through TestFlight first, and save an APNs key in Settings, Mobile app for alerts.
 

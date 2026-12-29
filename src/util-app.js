@@ -1,4 +1,4 @@
-const RELEASE_BASE = "https://github.com/digibranders/statusboard/releases";
+const RELEASE_BASE = "https://github.com/digibranders/statusboard-app/releases";
 
 /** Fixed name attached to every app release, so this link always points at the newest APK */
 export const APK_URL = `${RELEASE_BASE}/latest/download/statusboard.apk`;

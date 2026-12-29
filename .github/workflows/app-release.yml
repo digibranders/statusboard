@@ -1,12 +1,13 @@
 name: App Release
 
-# Builds the Android app on EAS and attaches the APK to a GitHub release.
+# Builds the Android app on EAS and attaches the APK to a GitHub release in the public repository APP_RELEASES_REPO.
 #   Merge to main touching mobile/**        -> auto-bumps patch version if needed, builds APK, commits bump to main, and creates app-v<version> release
 #   app-v<version> tag pushed by hand       -> releases that exact version (must match mobile/app.config.ts)
 #   Run workflow by hand (workflow_dispatch) -> builds and releases the next available version
 #
-# Setup, once: add an Expo access token as the EXPO_TOKEN repository secret (Settings, Secrets and variables, Actions).
-# Create the token in the Expo account that owns the project (expo.dev, Account settings, Access tokens).
+# Setup, once (mobile/README.md): add two repository secrets (Settings, Secrets and variables, Actions).
+#   EXPO_TOKEN          Expo access token of the account that owns the project (expo.dev, Account settings, Access tokens)
+#   APP_RELEASES_TOKEN  fine-grained GitHub token for APP_RELEASES_REPO only, with Contents: read and write
 
 on:
   push:
@@ -28,13 +29,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
-      contents: write # push version bump commit (when auto-bumped), create the release, and upload the APK
+      contents: write # push the version bump commit (when auto-bumped) and the tag
     defaults:
       run:
         working-directory: mobile
     env:
       EAS_CLI: eas-cli@27.11.0
       GH_TOKEN: ${{ github.token }}
+      APP_RELEASES_REPO: digibranders/statusboard-app
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,6 +44,20 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+
+      # Without a release there, the current version would look unreleased and be built again under the same number
+      - name: Check the releases repository
+        env:
+          GH_TOKEN: ${{ secrets.APP_RELEASES_TOKEN }}
+        run: |
+          if [ -z "${GH_TOKEN}" ]; then
+            echo "The APP_RELEASES_TOKEN repository secret is not set" >&2
+            exit 1
+          fi
+          if ! gh release view --repo "${APP_RELEASES_REPO}" --json tagName --jq .tagName; then
+            echo "Could not read a release in ${APP_RELEASES_REPO}. Check the token, and copy the current release there first (mobile/README.md)." >&2
+            exit 1
+          fi
 
       - name: Resolve version and decide whether to release
         run: |
@@ -57,7 +73,7 @@ jobs:
               process.exit(1);
             }
             const configured = match[2];
-            const repo = process.env.GITHUB_REPOSITORY;
+            const repo = process.env.APP_RELEASES_REPO;
             const refType = process.env.GITHUB_REF_TYPE;
             const refName = process.env.GITHUB_REF_NAME;
 
@@ -190,20 +206,20 @@ jobs:
           git push origin HEAD:main
           echo "TARGET_SHA=$(git rev-parse HEAD)" >> "${GITHUB_ENV}"
 
-      # For a version merge the tag does not exist yet, so the release creates it on this commit
       - name: Create the release
         if: env.RELEASE == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.APP_RELEASES_TOKEN }}
         run: |
-          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            TARGET_ARGS=(--verify-tag)
-          else
-            TARGET_ARGS=(--target "${TARGET_SHA:-${GITHUB_SHA}}")
-          fi
           gh release create "${TAG}" \
             "statusboard-${TAG}.apk" \
             statusboard.apk \
             "statusboard-${TAG}.apk.sha256" \
-            --repo "${GITHUB_REPOSITORY}" \
+            --repo "${APP_RELEASES_REPO}" \
             --title "Statusboard app ${VERSION}" \
-            --notes "Android app ${VERSION}, built on EAS with the production profile. Details: ${BUILD_URL}" \
-            "${TARGET_ARGS[@]}"
+            --notes "Android app ${VERSION}, built on EAS with the production profile. Details: ${BUILD_URL}"
+
+      # The release lives in another repository, so this tag is what ties the version to its source
+      - name: Tag the source commit
+        if: env.RELEASE == 'true' && github.ref_type != 'tag'
+        run: git push origin "${TARGET_SHA:-${GITHUB_SHA}}:refs/tags/${TAG}"
