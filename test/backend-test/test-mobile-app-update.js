@@ -2,12 +2,20 @@
 require("../../server/better-auth");
 const { describe, test, before, after } = require("node:test");
 const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
 const express = require("express");
 
 const TestDB = require("../mock-testdb");
 const { auth } = require("../../server/better-auth");
 const { createMobileRouter } = require("../../server/routers/mobile-router");
-const { createAppUpdateChecker, isNewerVersion, pickLatestAppRelease, CACHE_MS } = require("../../server/mobile/app-update");
+const {
+    APP_RELEASES_REPO,
+    createAppUpdateChecker,
+    isNewerVersion,
+    pickLatestAppRelease,
+    CACHE_MS,
+} = require("../../server/mobile/app-update");
 const { buildUpdateSpec, buildAndroidMessage, presentationFor } = require("../../server/mobile/push-payload");
 
 const password = "Board-Test-8f4Q2xR9p";
@@ -21,7 +29,7 @@ const password = "Board-Test-8f4Q2xR9p";
 function release(tag, assets, extra = {}) {
     return {
         tag_name: tag,
-        html_url: `https://github.com/digibranders/statusboard/releases/tag/${tag}`,
+        html_url: `https://github.com/${APP_RELEASES_REPO}/releases/tag/${tag}`,
         body: `Changes in ${tag}`,
         draft: false,
         prerelease: false,
@@ -40,6 +48,17 @@ function appAssets(version) {
         { name: `statusboard-${version}.apk.sha256`, browser_download_url: `https://example.test/${version}/app.sha256` },
     ];
 }
+
+describe("where app releases live", () => {
+    test("the server, the download page and the release workflow name the same repository", async () => {
+        const { APK_URL, RELEASE_URL } = await import("../../src/util-app.js");
+        const workflow = fs.readFileSync(path.join(__dirname, "../../.github/workflows/app-release.yml"), "utf8");
+
+        assert.strictEqual(APK_URL, `https://github.com/${APP_RELEASES_REPO}/releases/latest/download/statusboard.apk`);
+        assert.strictEqual(RELEASE_URL, `https://github.com/${APP_RELEASES_REPO}/releases/latest`);
+        assert.strictEqual(workflow.match(/^ +APP_RELEASES_REPO: (\S+)$/m)?.[1], APP_RELEASES_REPO);
+    });
+});
 
 describe("isNewerVersion", () => {
     test("compares numbers, not text, so 1.10.0 is newer than 1.9.2", () => {
@@ -71,7 +90,7 @@ describe("pickLatestAppRelease", () => {
             version: "1.10.0",
             apkUrl: "https://example.test/1.10.0/app.apk",
             sha256Url: "https://example.test/1.10.0/app.sha256",
-            releaseUrl: "https://github.com/digibranders/statusboard/releases/tag/app-v1.10.0",
+            releaseUrl: `https://github.com/${APP_RELEASES_REPO}/releases/tag/app-v1.10.0`,
             notes: "Faster alerts",
         });
     });

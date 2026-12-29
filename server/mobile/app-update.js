@@ -6,7 +6,10 @@ const { buildUpdateSpec } = require("./push-payload");
 const { getDefaultPushSender } = require("./push-sender");
 const { getUserIdsWithPhones } = require("./devices");
 
-const RELEASES_URL = "https://api.github.com/repos/digibranders/statusboard/releases?per_page=100";
+// Public, and apart from the source, so phones can download the app while the source is private. The download page
+// (src/util-app.js) and the release workflow name the same repository.
+const APP_RELEASES_REPO = "digibranders/statusboard-app";
+const RELEASES_URL = `https://api.github.com/repos/${APP_RELEASES_REPO}/releases?per_page=100`;
 const TAG_PREFIX = "app-v";
 const CACHE_MS = 60 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 15 * 1000;
@@ -77,7 +80,7 @@ function pickLatestAppRelease(releases) {
 }
 
 /**
- * @returns {Promise<unknown>} Releases of the statusboard repository, newest first. Public, so no token is sent.
+ * @returns {Promise<unknown>} Releases of the app releases repository, newest first. Public, so no token is sent.
  */
 async function fetchGithubReleases() {
     const response = await axios.get(RELEASES_URL, {
@@ -221,6 +224,7 @@ function startAppUpdateChecks() {
 
 module.exports = {
     ANNOUNCED_SETTING_KEY,
+    APP_RELEASES_REPO,
     CACHE_MS,
     createAppUpdateChecker,
     getDefaultAppUpdateChecker,
