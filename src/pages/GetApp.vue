@@ -23,16 +23,14 @@
 
 <script>
 import AuthSplitLayout from "../components/AuthSplitLayout.vue";
-
-// Fixed name attached to every app release, so this link always points at the newest APK
-const RELEASE_BASE = "https://github.com/digibranders/statusboard/releases";
+import { APK_URL, RELEASE_URL } from "../util-app";
 
 export default {
     components: { AuthSplitLayout },
     data() {
         return {
-            apkUrl: `${RELEASE_BASE}/latest/download/statusboard.apk`,
-            releasesUrl: `${RELEASE_BASE}/latest`,
+            apkUrl: APK_URL,
+            releasesUrl: RELEASE_URL,
         };
     },
 };

@@ -113,7 +113,7 @@ async function saveAnnouncedVersion(version) {
  * @param {(version: string) => Promise<void>} deps.saveAnnounced Stores the version as announced
  * @param {() => Promise<string[]>} deps.listUserIds Accounts that have phones
  * @param {(userId: string, spec: object) => Promise<unknown>} deps.sendToUser Sends one spec to one account's phones
- * @returns {{getLatest: () => Promise<?AppUpdate>, checkAndAnnounce: () => Promise<number>}} Checker
+ * @returns {{getLatest: (maxAgeMs?: number) => Promise<?AppUpdate>, checkAndAnnounce: () => Promise<number>}} Checker
  */
 function createAppUpdateChecker(deps = {}) {
     // Each dependency is optional: callers pass only the ones they replace
@@ -146,10 +146,11 @@ function createAppUpdateChecker(deps = {}) {
     }
 
     /**
-     * @returns {Promise<?AppUpdate>} The latest release, refreshed when the cache is older than an hour
+     * @param {number} maxAgeMs How old the answer may be, an hour by default
+     * @returns {Promise<?AppUpdate>} The latest release, refreshed when the cache is older than that
      */
-    async function getLatest() {
-        if (checkedAt !== null && now() - checkedAt < CACHE_MS) {
+    async function getLatest(maxAgeMs = CACHE_MS) {
+        if (checkedAt !== null && now() - checkedAt < maxAgeMs) {
             return latest;
         }
         inFlight ??= refresh().finally(() => {

@@ -124,62 +124,6 @@
             </AppCard>
         </section>
 
-        <section class="ui-mobileapp__section">
-            <div class="ui-mobileapp__head">
-                <div class="ui-mobileapp__head-text">
-                    <h3 class="ui-mobileapp__title">{{ $t("mobileAppPhonesTitle") }}</h3>
-                    <p class="ui-mobileapp__help">{{ $t("mobileAppPhonesHelp") }}</p>
-                </div>
-            </div>
-
-            <div v-if="loading" class="ui-mobileapp__skeletons">
-                <Skeleton height="4.5rem" />
-                <Skeleton height="4.5rem" />
-            </div>
-
-            <EmptyState
-                v-else-if="devices.length === 0"
-                icon="bell"
-                :title="$t('mobileAppNoPhones')"
-                :description="$t('mobileAppNoPhonesHelp')"
-            />
-
-            <ul v-else class="ui-mobileapp__devices">
-                <li v-for="device in devices" :key="device.id">
-                    <AppCard class="ui-mobileapp__device">
-                        <div class="ui-mobileapp__device-main">
-                            <div class="ui-mobileapp__device-name">
-                                {{ device.device_name }}
-                                <AppBadge>{{ device.platform === "ios" ? "iOS" : "Android" }}</AppBadge>
-                                <AppBadge v-if="device.capabilities.criticalAlerts" variant="accent">
-                                    {{ $t("mobileAppCriticalAllowed") }}
-                                </AppBadge>
-                            </div>
-                            <div class="ui-mobileapp__device-meta">
-                                <span v-if="device.app_version" class="ui-mobileapp__mono">v{{ device.app_version }}</span>
-                                <span>
-                                    {{ $t("mobileAppLastSeen") }}:
-                                    <Datetime v-if="device.last_seen_at" :value="device.last_seen_at" />
-                                    <template v-else>{{ $t("Never") }}</template>
-                                </span>
-                                <span>
-                                    {{ $t("mobileAppLastPush") }}:
-                                    <Datetime v-if="device.last_push_ok_at" :value="device.last_push_ok_at" />
-                                    <template v-else>{{ $t("Never") }}</template>
-                                </span>
-                            </div>
-                        </div>
-                        <AppButton variant="secondary" size="sm" @click="askRemoveDevice(device.id)">
-                            <template #icon>
-                                <font-awesome-icon icon="trash" />
-                            </template>
-                            {{ $t("mobileAppRemovePhone") }}
-                        </AppButton>
-                    </AppCard>
-                </li>
-            </ul>
-        </section>
-
         <Confirm
             ref="confirmRemoveKey"
             btn-style="btn-danger"
@@ -199,27 +143,15 @@
         >
             {{ $t("mobileAppApnsRemoveMsg") }}
         </Confirm>
-
-        <Confirm
-            ref="confirmRemoveDevice"
-            btn-style="btn-danger"
-            :yes-text="$t('Yes')"
-            :no-text="$t('No')"
-            @yes="removeDevice"
-        >
-            {{ $t("mobileAppRemovePhoneMsg") }}
-        </Confirm>
     </div>
 </template>
 
 <script>
 import Confirm from "../Confirm.vue";
-import Datetime from "../Datetime.vue";
 
 export default {
     components: {
         Confirm,
-        Datetime,
     },
     data() {
         return {
@@ -229,9 +161,7 @@ export default {
             apns: { configured: false },
             savingApns: false,
             apnsForm: { keyP8: "", keyId: "", teamId: "", bundleId: "", environment: "sandbox" },
-            devices: [],
             accountJson: "",
-            selectedDeviceId: null,
         };
     },
     computed: {
@@ -245,7 +175,7 @@ export default {
     },
     methods: {
         /**
-         * Load the push credential status and the registered phones
+         * Load the status of the push credentials
          * @returns {void}
          */
         load() {
@@ -254,7 +184,6 @@ export default {
                 if (res.ok) {
                     this.status = res.status;
                     this.apns = res.apns;
-                    this.devices = res.devices;
                 } else {
                     this.$root.toastError(res.msg || this.$t("mobileAppLoadError"));
                 }
@@ -329,31 +258,6 @@ export default {
                 if (res.ok) {
                     this.apns = res.apns;
                     this.$root.toastSuccess(this.$t("successDeleted"));
-                } else {
-                    this.$root.toastError(res.msg);
-                }
-            });
-        },
-
-        /**
-         * Ask before removing a phone
-         * @param {number} deviceId Device to remove
-         * @returns {void}
-         */
-        askRemoveDevice(deviceId) {
-            this.selectedDeviceId = deviceId;
-            this.$refs.confirmRemoveDevice.show();
-        },
-
-        /**
-         * Remove the selected phone and reload the list
-         * @returns {void}
-         */
-        removeDevice() {
-            this.$root.getSocket().emit("removeMobileDevice", this.selectedDeviceId, (res) => {
-                if (res.ok) {
-                    this.$root.toastSuccess(this.$t("successDeleted"));
-                    this.load();
                 } else {
                     this.$root.toastError(res.msg);
                 }
@@ -461,48 +365,6 @@ export default {
     gap: var(--space-2, 0.5rem);
     flex-wrap: wrap;
     margin-top: var(--space-4, 1rem);
-}
-
-.ui-mobileapp__skeletons,
-.ui-mobileapp__devices {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2, 0.5rem);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
-
-.ui-mobileapp__device {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3, 0.75rem);
-    flex-wrap: wrap;
-}
-
-.ui-mobileapp__device-main {
-    min-width: 0;
-    flex: 1 1 16rem;
-}
-
-.ui-mobileapp__device-name {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2, 0.5rem);
-    flex-wrap: wrap;
-    font-weight: 500;
-    color: var(--text-primary);
-    overflow-wrap: anywhere;
-}
-
-.ui-mobileapp__device-meta {
-    display: flex;
-    gap: 0.25rem var(--space-4, 1rem);
-    flex-wrap: wrap;
-    margin-top: 0.25rem;
-    color: var(--text-secondary);
-    font-size: 0.8125rem;
 }
 
 @media (max-width: 480px) {

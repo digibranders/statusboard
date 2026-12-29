@@ -44,7 +44,7 @@ describe("mobile socket handler", () => {
     before(async () => {
         await testDb.create();
         const now = new Date().toISOString();
-        for (const id of ["admin-1", "member-1"]) {
+        for (const id of ["admin-1", "member-1", "other-1"]) {
             await R.knex("better_auth_user").insert({ id, name: id, email: `${id}@x`, emailVerified: false, createdAt: now, updatedAt: now });
         }
     });
@@ -57,6 +57,8 @@ describe("mobile socket handler", () => {
         const { emit } = fakeSocket(null);
         for (const [event, args] of [
             ["getMobilePushStatus", []],
+            ["getMobileDevices", []],
+            ["getMobileAppRelease", []],
             ["saveMobilePushServiceAccount", [accountJson]],
             ["clearMobilePushServiceAccount", []],
             ["saveMobileApnsConfig", [{}]],
@@ -71,18 +73,75 @@ describe("mobile socket handler", () => {
         }
     });
 
-    test("getMobilePushStatus returns the credential status and the caller's devices", async () => {
-        await registerDevice({ userId: "admin-1", platform: "ios", pushToken: "tok-1", deviceName: "iPhone", capabilities: {} });
-        const { emit } = fakeSocket({ id: "admin-1", role: "admin" });
+    test("getMobilePushStatus returns the credential status", async () => {
+        const result = await fakeSocket({ id: "admin-1", role: "admin" }).emit("getMobilePushStatus");
 
-        const result = await emit("getMobilePushStatus");
+        assert.deepStrictEqual(result, { ok: true, status: { configured: false }, apns: { configured: false } });
+    });
 
-        assert.strictEqual(result.ok, true);
-        assert.deepStrictEqual(result.status, { configured: false });
-        assert.deepStrictEqual(result.apns, { configured: false });
-        assert.strictEqual(result.devices.length, 1);
-        assert.strictEqual(result.devices[0].device_name, "iPhone");
-        assert.strictEqual(result.devices[0].push_token, undefined, "the push token must not reach the client");
+    test("getMobileAppRelease tells the newest app version, or null while it is unknown", async () => {
+        const ask = (latest) =>
+            fakeSocket({ id: "member-1", role: "user" }, { appUpdate: { getLatest: async () => latest } }).emit("getMobileAppRelease");
+
+        assert.deepStrictEqual(await ask({ version: "0.1.8", notes: "Faster alerts" }), { ok: true, version: "0.1.8" });
+        assert.deepStrictEqual(await ask(null), { ok: true, version: null });
+    });
+
+    describe("phones of a team", () => {
+        const phones = {};
+
+        /**
+         * @param {string} accountId Who is signed in
+         * @param {string} role Their role on the team of admin-1
+         * @returns {(event: string, ...args: any[]) => Promise<object>} Caller for their socket
+         */
+        function teamSocket(accountId, role) {
+            const { socket, emit } = fakeSocket({ id: accountId, role: "user" });
+            socket.userID = "admin-1";
+            socket.access = { accountId, role };
+            return emit;
+        }
+
+        before(async () => {
+            const phone = (userId, accountId, deviceName) =>
+                registerDevice({ userId, accountId, platform: "android", pushToken: `tok-${deviceName}`, deviceName, capabilities: {} });
+            phones.admin = await phone("admin-1", "admin-1", "Pixel 9");
+            phones.member = await phone("admin-1", "member-1", "Galaxy S24");
+            phones.stranger = await phone("other-1", "other-1", "Moto G");
+            await R.knex("mobile_device").where({ id: phones.admin.id }).update({ last_seen_at: "2026-12-01 08:00:00" });
+        });
+
+        test("getMobileDevices gives an admin every phone of the team, last seen first, with its person", async () => {
+            const { ok, devices } = await teamSocket("admin-1", "admin")("getMobileDevices");
+
+            assert.strictEqual(ok, true);
+            assert.deepStrictEqual(
+                devices.map((device) => [device.device_name, device.person]),
+                [["Galaxy S24", "member-1"], ["Pixel 9", "admin-1"]]
+            );
+            assert.strictEqual(JSON.stringify(devices).includes("tok-"), false, "the push token must not reach the client");
+        });
+
+        test("getMobileDevices gives everyone else only their own phones", async () => {
+            const { devices } = await teamSocket("member-1", "member")("getMobileDevices");
+
+            assert.deepStrictEqual(devices.map(({ id }) => id), [phones.member.id]);
+        });
+
+        test("removeMobileDevice lets a member remove only their own phone", async () => {
+            const refused = await teamSocket("member-1", "member")("removeMobileDevice", phones.admin.id);
+
+            assert.strictEqual(refused.ok, false);
+            assert.match(refused.msg, /Device not found/);
+        });
+
+        test("removeMobileDevice lets an admin remove a phone of the team but of no other team", async () => {
+            const emit = teamSocket("admin-1", "admin");
+
+            assert.strictEqual((await emit("removeMobileDevice", phones.stranger.id)).ok, false);
+            assert.strictEqual((await emit("removeMobileDevice", phones.member.id)).ok, true);
+            assert.strictEqual(await R.getRow("SELECT id FROM mobile_device WHERE id = ?", [phones.member.id]), null);
+        });
     });
 
     test("saveMobilePushServiceAccount stores a valid account for an admin and reports the project", async () => {

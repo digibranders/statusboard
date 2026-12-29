@@ -142,6 +142,20 @@ async function listDevices(accountId) {
 }
 
 /**
+ * @param {string} ownerId Owner of the team
+ * @param {?string} accountId Only the phones of this person, or null for the whole team
+ * @returns {Promise<object[]>} Phones, last seen first, each with the name of the person signed in on it
+ */
+async function listTeamDevices(ownerId, accountId = null) {
+    const rows = await R.knex("mobile_device as d")
+        .leftJoin("better_auth_user as u", "u.id", "d.account_id")
+        .where(accountId ? { "d.user_id": ownerId, "d.account_id": accountId } : { "d.user_id": ownerId })
+        .orderBy("d.last_seen_at", "desc")
+        .select("d.*", "u.name as person");
+    return rows.map(decode);
+}
+
+/**
  * @param {string} userId Owner
  * @returns {Promise<object[]>} Phones of the owner and the team that should receive alerts, each with the scope of the
  * person it belongs to
@@ -175,6 +189,16 @@ async function removeDevice(accountId, id) {
 }
 
 /**
+ * @param {string} ownerId Owner of the team, for an admin who may remove anyone's phone
+ * @param {number} id Device id
+ * @returns {Promise<boolean>} True when a device was deleted
+ */
+async function removeTeamDevice(ownerId, id) {
+    const deleted = await R.knex("mobile_device").where({ id, user_id: ownerId }).del();
+    return deleted > 0;
+}
+
+/**
  * Used when FCM says a token is dead.
  * @param {string} pushToken FCM registration token
  * @returns {Promise<void>}
@@ -200,8 +224,10 @@ module.exports = {
     getEnabledDevices,
     getUserIdsWithPhones,
     listDevices,
+    listTeamDevices,
     recordPushResult,
     registerDevice,
     removeDevice,
     removeDeviceByToken,
+    removeTeamDevice,
 };

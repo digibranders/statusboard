@@ -71,6 +71,7 @@ import {
     faRedo,
     faExchangeAlt,
     faArrowAltCircleDown,
+    faMobileAlt,
 } from "@fortawesome/free-solid-svg-icons";
 
 library.add(
@@ -139,6 +140,7 @@ library.add(
     faRedo,
     faExchangeAlt,
     faArrowAltCircleDown,
+    faMobileAlt,
 );
 
 export { FontAwesomeIcon };

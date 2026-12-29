@@ -18,6 +18,7 @@ A member, viewer or notify-only person can be limited to brands. They then see t
 - The gate also filters what the server sends: lists are cut to the scope, and credentials are removed for everyone who may not edit.
 - API keys, MCP, OAuth and `/metrics` accept admins only.
 - A change of role or a removal disconnects the person. Removing also deletes their sessions, phones and OAuth tokens.
+- The Mobile app page lists signed-in phones. Admins see and remove the phones of the whole team, everyone else only their own (`getMobileDevices` and `removeMobileDevice`).
 - `src/util-access.js` hides links and buttons. It protects nothing by itself.
 
 ## On call

@@ -1,8 +1,12 @@
 const { checkLogin } = require("../util-server");
 const { log } = require("../../src/util");
 const pushSettings = require("../mobile/push-settings");
-const { listDevices, removeDevice } = require("../mobile/devices");
+const { listTeamDevices, removeDevice, removeTeamDevice } = require("../mobile/devices");
 const { acknowledge, snooze } = require("../mobile/ack");
+const { getDefaultAppUpdateChecker } = require("../mobile/app-update");
+
+/** GitHub allows 60 requests an hour without a token, so the version on the page may be this old */
+const RELEASE_MAX_AGE_MS = 5 * 60 * 1000;
 
 /**
  * Hide what a client must never receive. The push token identifies a phone to Firebase.
@@ -17,25 +21,38 @@ function publicDevice(device) {
 
 /**
  * @param {object} socket Socket with a session
+ * @returns {boolean} Whether an admin is signed in
+ */
+function isAdmin(socket) {
+    return (socket.access?.role ?? socket.session?.user?.role) === "admin";
+}
+
+/**
+ * @param {object} socket Socket with a session
  * @returns {void}
  * @throws {Error} When the user is not an admin, because the Firebase credential is shared by the whole server
  */
 function checkAdmin(socket) {
-    if ((socket.access?.role ?? socket.session?.user?.role) !== "admin") {
+    if (!isAdmin(socket)) {
         throw new Error("Permission denied.");
     }
 }
 
 /**
- * Handlers for the mobile app settings page: the Firebase credential and the registered phones.
+ * Handlers for the push keys in Settings and the phones on the Mobile app page.
  * Registering a phone itself is a REST route, see routers/mobile-router.js.
  * @param {Socket} socket Socket.io instance
  * @param {object} options Options
  * @param {() => {onSilenced: (userId: string) => Promise<void>}} options.engine Returns the alarm engine, looked up when
  * first needed. Defaults to the process-wide engine.
+ * @param {{getLatest: (maxAgeMs: number) => Promise<?object>}} options.appUpdate Source of the latest app release,
+ * defaults to the process-wide checker
  * @returns {void}
  */
-function mobileSocketHandler(socket, { engine = () => require("../mobile/alarm").getAlarmEngine() } = {}) {
+function mobileSocketHandler(
+    socket,
+    { engine = () => require("../mobile/alarm").getAlarmEngine(), appUpdate = getDefaultAppUpdateChecker() } = {}
+) {
     const accountId = () => socket.access?.accountId ?? socket.userID;
 
     /**
@@ -59,7 +76,15 @@ function mobileSocketHandler(socket, { engine = () => require("../mobile/alarm")
     handle("getMobilePushStatus", async () => ({
         status: await pushSettings.getStatus(),
         apns: await pushSettings.getApnsStatus(),
-        devices: (await listDevices(accountId())).map(publicDevice),
+    }));
+
+    // Admins look after the phones of the whole team, everyone else after their own
+    handle("getMobileDevices", async () => ({
+        devices: (await listTeamDevices(socket.userID, isAdmin(socket) ? null : accountId())).map(publicDevice),
+    }));
+
+    handle("getMobileAppRelease", async () => ({
+        version: (await appUpdate.getLatest(RELEASE_MAX_AGE_MS))?.version ?? null,
     }));
 
     handle("saveMobilePushServiceAccount", async (accountJson) => {
@@ -99,7 +124,8 @@ function mobileSocketHandler(socket, { engine = () => require("../mobile/alarm")
     });
 
     handle("removeMobileDevice", async (deviceId) => {
-        if (!(await removeDevice(accountId(), Number(deviceId)))) {
+        const id = Number(deviceId);
+        if (!(await (isAdmin(socket) ? removeTeamDevice(socket.userID, id) : removeDevice(accountId(), id)))) {
             throw new Error("Device not found");
         }
         return {};
