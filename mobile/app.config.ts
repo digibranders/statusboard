@@ -20,7 +20,7 @@ const config: ExpoConfig = {
     name: "Statusboard",
     slug: "status-board",
     scheme: "statusboard",
-    version: "0.1.8",
+    version: "0.1.9",
     orientation: "portrait",
     icon: "./assets/images/icon.png",
     userInterfaceStyle: "automatic",
