@@ -56,7 +56,7 @@ class ServerProjectMonitorType extends MonitorType {
         const snapAssign = assign(snapshot, allProjects);
         const matched = snapshot
             .filter((w) => snapAssign.get(workloadKey(w)) === project.id)
-            .map((w) => ({ key: workloadKey(w), state: w.state }));
+            .map((w) => ({ key: workloadKey(w), state: w.state, job: w.job }));
 
         const allRegistry = await R.knex("server_workload")
             .where({ server_id: serverRow.id, job: false })

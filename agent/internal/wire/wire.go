@@ -86,7 +86,7 @@ type Workload struct {
 	State         string            `json:"state"`
 	Restarts      int               `json:"restarts"`
 	OOMKills      int               `json:"oom_kills"`
-	Job           bool              `json:"job,omitempty"`
+	Job           *bool             `json:"job"` // null when systemd did not answer or did not know the unit
 	CPUMillicores int64             `json:"cpu_millicores"`
 	MemBytes      int64             `json:"mem_bytes"`
 	IOReadBps     float64           `json:"io_read_bps"`

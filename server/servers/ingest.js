@@ -216,6 +216,33 @@ function createServerIngest({ onChange = () => undefined } = {}) {
         let newestDisks = [];
         let acceptedAnySample = false;
 
+        const storedRows = await R.knex("server_workload")
+            .where({ server_id: serverId })
+            .select("kind", "name", "retired");
+        const storedKeys = new Set(storedRows.map((row) => workloadKey(row)));
+        const retiredKeys = new Set(storedRows.filter((row) => row.retired).map((row) => workloadKey(row)));
+        const failedJobKeys = (list) =>
+            new Set(list.filter((w) => w.job && w.state === "failed").map((w) => workloadKey(w)));
+        let failedJobs = failedJobKeys(prevSnapshot);
+        for (const sample of parsed.samples) {
+            if (sample.ts <= currentLastSeq) {
+                continue;
+            }
+            // The agent reports a failed unit until it runs again, and that must not undo its retirement
+            sample.workloads = sample.workloads.filter(
+                (w) => w.state !== "failed" || !retiredKeys.has(workloadKey(w))
+            );
+            for (const w of sample.workloads) {
+                const key = workloadKey(w);
+                retiredKeys.delete(key);
+                // A failed job that tries again stays failed until a run works, so each retry is not a new incident
+                if (w.state === "running" && failedJobs.has(key)) {
+                    w.state = "failed";
+                }
+            }
+            failedJobs = failedJobKeys(sample.workloads);
+        }
+
         // Deduplicate workloads across accepted samples in this payload so outage replay executes a few batched upserts
         const workloadBounds = new Map();
         for (const sample of parsed.samples) {
@@ -231,7 +258,7 @@ function createServerIngest({ onChange = () => undefined } = {}) {
                         name: w.name,
                         firstTs: sample.ts,
                         lastTs: sample.ts,
-                        job: w.job === true,
+                        job: w.job,
                     });
                 } else {
                     if (sample.ts < existing.firstTs) {
@@ -240,14 +267,18 @@ function createServerIngest({ onChange = () => undefined } = {}) {
                     if (sample.ts > existing.lastTs) {
                         existing.lastTs = sample.ts;
                     }
-                    existing.job = existing.job || w.job === true;
+                    existing.job = w.job ?? existing.job;
                 }
             }
         }
 
         if (workloadBounds.size > 0) {
             const workloadRows = [];
-            for (const entry of workloadBounds.values()) {
+            for (const [key, entry] of workloadBounds) {
+                // A unit nobody could identify may be a job that has already ended. Storing it would require it to run
+                if (entry.kind === "systemd" && entry.job === null && !storedKeys.has(key)) {
+                    continue;
+                }
                 workloadRows.push({
                     server_id: serverId,
                     kind: entry.kind,
@@ -259,10 +290,18 @@ function createServerIngest({ onChange = () => undefined } = {}) {
                 });
             }
             // A sample without the job flag (for example when the agent's systemctl read timed out) must not
-            // clear a stored one, so rows that are not jobs leave the job column alone on conflict.
+            // clear a stored one, so rows that do not say leave the job column alone on conflict.
             const upsertGroups = [
-                { rows: workloadRows.filter((row) => row.job), columns: ["last_seen", "retired", "job"] },
-                { rows: workloadRows.filter((row) => !row.job), columns: ["last_seen", "retired"] },
+                {
+                    rows: workloadRows.filter((row) => typeof row.job === "boolean"),
+                    columns: ["last_seen", "retired", "job"],
+                },
+                {
+                    rows: workloadRows
+                        .filter((row) => typeof row.job !== "boolean")
+                        .map((row) => ({ ...row, job: false })),
+                    columns: ["last_seen", "retired"],
+                },
             ];
             await R.knex.transaction(async (trx) => {
                 for (const { rows, columns } of upsertGroups) {
@@ -346,7 +385,7 @@ function createServerIngest({ onChange = () => undefined } = {}) {
                     prevMap.set(key, w);
                 }
 
-                // A unit that failed has no cgroup left, so it is not among the workloads
+                // Agents before 0.2.1 leave a failed unit out of the workloads, as it has no cgroup left
                 const failedUnits = sample.logs.map(({ unit }) => ({ kind: "systemd", name: unit }));
                 const failedIn = assignApps(failedUnits, projects);
                 for (const { unit, text } of sample.logs) {
@@ -482,6 +521,7 @@ function createServerIngest({ onChange = () => undefined } = {}) {
                             const appMatched = (byApp.get(app.id) || []).map((w) => ({
                                 key: workloadKey(w),
                                 state: w.state,
+                                job: w.job,
                             }));
                             const appReg = regByApp.get(app.id) || [];
                             const appDerived = deriveProjectStatus({
@@ -513,6 +553,7 @@ function createServerIngest({ onChange = () => undefined } = {}) {
                         const matched = (byProject.get(p.id) || []).map((w) => ({
                             key: workloadKey(w),
                             state: w.state,
+                            job: w.job,
                         }));
                         const registered = regByProj.get(p.id) || [];
                         const ownDerived = deriveProjectStatus({

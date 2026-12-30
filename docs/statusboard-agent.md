@@ -24,6 +24,16 @@ Enable **Settings -> Reverse Proxy -> Trust Proxy** in Statusboard so `req.ip` r
 
 By default the installer leaves `SB_DOCKER_SOCKET` unset and does not grant Docker access. To collect container metrics, set `SB_DOCKER_SOCKET=/var/run/docker.sock` at install time. The installer looks up the socket's owning group via `stat -c %G` and adds `SupplementaryGroups=<group>` to `/etc/systemd/system/statusboard-agent.service`. This grants `statusboard-agent` read access to the Docker API.
 
+## Services and timer jobs
+
+- A service that starts at boot must keep running. The project goes down when it stops, fails or disappears.
+- A timer job, a one-shot unit, or a service that only its socket starts may stop. The project goes down only when it fails, and comes back up after the next good run. Retries in between do not open new incidents.
+- A unit that ended before the agent could tell what it is does not count until the agent sees it again and knows.
+- To stop alerts for a unit you removed or no longer need, choose **Stop requiring this** on the project page. It counts again if it runs again.
+
+Alerts for failed jobs and for services that also have a socket (such as `docker` and `clamav-daemon`) need agent 0.2.1 or later.
+Older agents can also take a very short job for a service, and then the project shows it as missing.
+
 ## Log lines of failed services
 
 When a systemd unit fails, the agent sends its last 50 journal lines, so an incident can show why. Passwords, tokens and keys that match a known pattern are removed on the server itself, before sending. Other private text in a log is not recognised, so turn this off on servers whose logs hold personal data:

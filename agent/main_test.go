@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/digibranders/statusboard/agent/internal/systemdstate"
 	"github.com/digibranders/statusboard/agent/internal/wire"
 )
 
@@ -204,5 +205,49 @@ func TestUnitFileHasLimits(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Fatalf("unit file missing %q", want)
 		}
+	}
+}
+
+func TestMergeUnits(t *testing.T) {
+	workloads := []wire.Workload{
+		{Kind: "systemd", Name: "api.service", State: "running"},
+		{Kind: "systemd", Name: "sync.service", State: "running"},
+		{Kind: "systemd", Name: "unlisted.service", State: "running"},
+		{Kind: "docker", Name: "web", State: "running"},
+	}
+	units := map[string]systemdstate.State{
+		"api.service":    {Active: "running", Restarts: 2},
+		"sync.service":   {Active: "stopped", Job: true},
+		"backup.service": {Active: "failed", Restarts: 1, Job: true},
+		"idle.service":   {Active: "stopped"},
+	}
+
+	got := map[string]wire.Workload{}
+	merged := mergeUnits(workloads, units)
+	for _, w := range merged {
+		got[w.Name] = w
+	}
+	if len(merged) != 5 || len(got) != 5 {
+		t.Fatalf("expected the 4 workloads and the failed unit, got %+v", merged)
+	}
+
+	if w := got["api.service"]; w.Restarts != 2 || w.Job == nil || *w.Job {
+		t.Fatalf("a service must be reported as not a job, got %+v", w)
+	}
+	if w := got["sync.service"]; w.State != "stopped" || w.Job == nil || !*w.Job {
+		t.Fatalf("a job must be reported as a job, got %+v", w)
+	}
+	if w := got["unlisted.service"]; w.Job != nil {
+		t.Fatalf("a unit systemd did not list must not claim to be a job or a service, got %+v", w)
+	}
+	if out, err := json.Marshal(got["unlisted.service"]); err != nil || !strings.Contains(string(out), `"job":null`) {
+		t.Fatalf("the server must be told that the kind of the unit is unknown, got %s (%v)", out, err)
+	}
+	w := got["backup.service"]
+	if w.Kind != "systemd" || w.State != "failed" || w.Restarts != 1 || w.Job == nil || !*w.Job || w.Labels["unit"] != "backup.service" {
+		t.Fatalf("a failed unit has no cgroup and must still be reported, got %+v", w)
+	}
+	if merged[0].Name != "backup.service" {
+		t.Fatalf("failed units go first, so a full report never cuts them, got %q", merged[0].Name)
 	}
 }

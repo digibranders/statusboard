@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -134,17 +135,9 @@ func run(ctx context.Context, cfg Config) error {
 			log.Printf("cgroup sample error: %v", err)
 		}
 
-		units, err := systemdstate.Read(ctx)
+		units, err := systemdstate.Read(ctx, unitNames(workloads))
 		if err == nil && len(units) > 0 {
-			for i := range workloads {
-				if workloads[i].Kind == "systemd" {
-					if st, ok := units[workloads[i].Name]; ok {
-						workloads[i].State = st.Active
-						workloads[i].Restarts = st.Restarts
-						workloads[i].Job = st.Job
-					}
-				}
-			}
+			workloads = mergeUnits(workloads, units)
 		}
 
 		if dockerCli != nil {
@@ -240,4 +233,46 @@ func run(ctx context.Context, cfg Config) error {
 			step()
 		}
 	}
+}
+
+func unitNames(workloads []wire.Workload) []string {
+	var names []string
+	for _, w := range workloads {
+		if w.Kind == "systemd" {
+			names = append(names, w.Name)
+		}
+	}
+	return names
+}
+
+// mergeUnits adds what systemd knows to the workloads, and puts the failed units first: they have no cgroup left, so the collector does not see them.
+func mergeUnits(workloads []wire.Workload, units map[string]systemdstate.State) []wire.Workload {
+	seen := make(map[string]bool, len(workloads))
+	for i := range workloads {
+		w := &workloads[i]
+		if w.Kind != "systemd" {
+			continue
+		}
+		seen[w.Name] = true
+		if st, ok := units[w.Name]; ok {
+			w.State, w.Restarts, w.Job = st.Active, st.Restarts, &st.Job
+		}
+	}
+
+	var failed []wire.Workload
+	for name, st := range units {
+		if st.Active != "failed" || seen[name] {
+			continue
+		}
+		failed = append(failed, wire.Workload{
+			Kind:     "systemd",
+			Name:     name,
+			Labels:   map[string]string{"unit": name},
+			State:    st.Active,
+			Restarts: st.Restarts,
+			Job:      &st.Job,
+		})
+	}
+	sort.Slice(failed, func(i, j int) bool { return failed[i].Name < failed[j].Name })
+	return append(failed, workloads...)
 }

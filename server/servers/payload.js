@@ -128,7 +128,8 @@ function parseWorkload(raw) {
         state,
         restarts: nonNegInt(raw.restarts),
         oom_kills: nonNegInt(raw.oom_kills),
-        job: raw.job === true,
+        // null: the agent could not tell. undefined: an agent before 0.2.1, which only says when a unit is a job
+        job: raw.job === null || typeof raw.job === "boolean" ? raw.job : undefined,
         cpu_millicores: nonNegInt(raw.cpu_millicores),
         mem_bytes: nonNegInt(raw.mem_bytes),
         io_read_bps: nonNeg(raw.io_read_bps),

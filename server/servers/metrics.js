@@ -168,7 +168,7 @@ async function loadServerProjectsState(serverRow, nowSec) {
     const derivedMap = new Map();
     for (const p of allProjects) {
         const matchedWorkloads = snapshot.filter((w) => snapAssign.get(workloadKey(w))?.projectId === p.id);
-        const matched = matchedWorkloads.map((w) => ({ key: workloadKey(w), state: w.state }));
+        const matched = matchedWorkloads.map((w) => ({ key: workloadKey(w), state: w.state, job: w.job }));
 
         const registered = [];
         let hasMatchedEver = matched.length > 0;
@@ -224,7 +224,7 @@ async function loadServerProjectsState(serverRow, nowSec) {
             const appMatchedWorkloads = matchedWorkloads.filter(
                 (w) => snapAssign.get(workloadKey(w))?.appId === app.id
             );
-            const appMatched = appMatchedWorkloads.map((w) => ({ key: workloadKey(w), state: w.state }));
+            const appMatched = appMatchedWorkloads.map((w) => ({ key: workloadKey(w), state: w.state, job: w.job }));
             const appReg = regKeysByApp.get(app.id) || [];
             const appDerived = deriveProjectStatus({
                 matched: appMatched,

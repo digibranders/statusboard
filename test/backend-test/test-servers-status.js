@@ -30,6 +30,21 @@ describe("project status derivation", () => {
         assert.match(res.reason, /api\.service/);
     });
 
+    test("a timer job counts as down when it failed, not when it finished", () => {
+        const derive = (state) =>
+            deriveProjectStatus({
+                matched: [{ key: "systemd:sync.service", state, job: true }],
+                registered: [],
+                restartsLast10m: 0,
+                newOom: false,
+                serverSilent: false,
+                hasMatchedEver: true,
+            });
+        assert.strictEqual(derive("stopped").status, "up");
+        assert.strictEqual(derive("failed").status, "down");
+        assert.match(derive("failed").reason, /sync\.service \(failed\)/);
+    });
+
     test("degraded at 4 restarts in 10 minutes but up at 3", () => {
         const upRes = deriveProjectStatus({
             matched: [{ key: "systemd:api.service", state: "running" }],

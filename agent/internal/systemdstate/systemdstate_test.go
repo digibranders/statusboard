@@ -1,6 +1,11 @@
 package systemdstate
 
-import "testing"
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestParseBlocks(t *testing.T) {
 	out := `Id=fynix-api.service
@@ -97,5 +102,73 @@ TriggeredBy=
 	}
 	if m["fynix-api.service"].Job {
 		t.Fatalf("a long-running service is not a job")
+	}
+}
+
+func TestParseSocketServicesAreJobsOnlyWhenNotEnabled(t *testing.T) {
+	out := `Id=clamav-daemon.service
+ActiveState=active
+Type=simple
+TriggeredBy=clamav-daemon.socket
+UnitFileState=enabled
+
+Id=ssh.service
+ActiveState=active
+Type=notify
+TriggeredBy=ssh.socket
+UnitFileState=disabled
+
+Id=nightly.service
+ActiveState=inactive
+Type=simple
+TriggeredBy=nightly.socket nightly.timer
+UnitFileState=enabled
+`
+	m := Parse(out)
+	if m["clamav-daemon.service"].Job {
+		t.Fatalf("a service that starts at boot must keep running, even when it also has a socket")
+	}
+	if !m["ssh.service"].Job {
+		t.Fatalf("a service that only its socket starts is not always running")
+	}
+	if !m["nightly.service"].Job {
+		t.Fatalf("a service with a timer is a job even when it is enabled")
+	}
+}
+
+func TestReadAsksForTheSeenAndTheFailedUnits(t *testing.T) {
+	// Answers like the real systemctl: a named unit whatever its state, or the units in the wanted state
+	script := `#!/bin/sh
+for arg in "$@"; do
+	case "$arg" in
+	--state=failed) printf 'Id=backup.service\nLoadState=loaded\nActiveState=failed\nType=oneshot\n\n' ;;
+	kickoff.service) printf 'Id=kickoff.service\nLoadState=loaded\nActiveState=inactive\nType=oneshot\nTriggeredBy=kickoff.timer\n\n' ;;
+	run-u1.service) printf 'Id=run-u1.service\nLoadState=not-found\nActiveState=inactive\n\n' ;;
+	esac
+done
+`
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "systemctl"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+
+	units, err := Read(context.Background(), []string{"kickoff.service", "run-u1.service"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := units["kickoff.service"]; !st.Job || st.Active != "stopped" {
+		t.Fatalf("a job that has just finished must still be known as a job, got %+v", units)
+	}
+	if st := units["backup.service"]; st.Active != "failed" {
+		t.Fatalf("a failed unit must be listed although nobody named it, got %+v", units)
+	}
+	if st, ok := units["run-u1.service"]; ok {
+		t.Fatalf("a unit that no longer exists is unknown, not a service, got %+v", st)
+	}
+
+	units, err = Read(context.Background(), nil)
+	if err != nil || len(units) != 1 {
+		t.Fatalf("without names only the failed units are listed, got %+v (%v)", units, err)
 	}
 }
