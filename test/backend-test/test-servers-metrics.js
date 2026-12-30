@@ -341,6 +341,7 @@ describe("server metrics queries and socket contract", () => {
                             host: { cpu_millicores: 2000, load1: 6, mem_used: 5000, disk: [{ mount: "/", used: 250, total: 1000 }] },
                             workloads: [
                                 { kind: "systemd", name: "hot-api.service", state: "running", cpu_millicores: 1600, mem_bytes: 3000 },
+                                { kind: "systemd", name: "hot-sync.service", state: "stopped", job: true, cpu_millicores: 0, mem_bytes: 0 },
                                 { kind: "systemd", name: "down-api.service", state: "failed", cpu_millicores: 0, mem_bytes: 0 },
                             ],
                         },

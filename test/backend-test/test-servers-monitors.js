@@ -110,6 +110,37 @@ describe("server and project monitors", () => {
         await assert.rejects(() => check.check({ id: created.monitorId }, hb, null), /fynix-worker\.service/);
     });
 
+    test("server-project stays UP when a timer job was caught as it finished, and is DOWN when it failed", async () => {
+        const { server } = await servers.createServer("alice", { name: "job-box" }, hooks);
+        const now = Math.floor(Date.now() / 1000);
+        const created = await projects.createProject(
+            "alice",
+            server.id,
+            { name: "jobs", rules: [{ type: "unit", pattern: "jobs-*" }] },
+            hooks
+        );
+        const report = (state) =>
+            R.knex("server")
+                .where({ id: server.id })
+                .update({
+                    last_seen: toSqlDateTime(new Date(now * 1000)),
+                    last_seq: now,
+                    snapshot: JSON.stringify([
+                        { kind: "systemd", name: "jobs-api.service", state: "running" },
+                        { kind: "systemd", name: "jobs-sync.service", state, job: true },
+                    ]),
+                });
+
+        const check = new ServerProjectMonitorType();
+        const hb = { status: PENDING, msg: "" };
+        await report("stopped");
+        await check.check({ id: created.monitorId }, hb, null);
+        assert.strictEqual(hb.status, UP);
+
+        await report("failed");
+        await assert.rejects(() => check.check({ id: created.monitorId }, hb, null), /jobs-sync\.service \(failed\)/);
+    });
+
     test("server-project is PENDING while the server is silent", async () => {
         const { server } = await servers.createServer("alice", { name: "silent-box" }, hooks);
         const now = Math.floor(Date.now() / 1000);

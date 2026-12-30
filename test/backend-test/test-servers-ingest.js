@@ -484,6 +484,120 @@ describe("agent ingest pipeline and router", () => {
         assert.ok(stored.last_seen, "last_seen is still refreshed");
     });
 
+    test("a unit of unknown kind is not required until the agent knows it is a service", async () => {
+        const created = await servers.createServer("alice", { name: "vps-unknown-kind" });
+        const [projectId] = await R.knex("server_project").insert({
+            server_id: created.server.id,
+            name: "shop",
+            rules: JSON.stringify([{ type: "unit", pattern: "shop-*" }]),
+            priority: 1,
+        });
+        const ts = Math.floor(Date.now() / 1000) - 300;
+        const unit = (name, job) => ({ kind: "systemd", name, state: "running", job, cpu_millicores: 5, mem_bytes: 50 });
+        const api = unit("shop-api.service", false);
+        const post = (step, workloads) => postIngest(makePayload(ts + step * 30, workloads), { authToken: created.token });
+        const statuses = async () =>
+            (await R.knex("server_event").where({ project_id: projectId, kind: "status" }).orderBy("id", "asc")).map((ev) => ev.detail);
+
+        // A short job that ended before the agent could ask systemd about it, and then is gone
+        await post(0, [api, unit("shop-kickoff.service", null)]);
+        await post(1, [api]);
+        assert.deepStrictEqual(await statuses(), ["up: All workloads running"]);
+
+        // Once it is known to be a service, it must keep running, also after a report that could not tell
+        await post(2, [api, unit("shop-web.service", null)]);
+        await post(3, [api, unit("shop-web.service", false)]);
+        await post(4, [api, unit("shop-web.service", null)]);
+        await post(5, [api]);
+        assert.deepStrictEqual(await statuses(), ["up: All workloads running", "down: Missing: shop-web.service"]);
+    });
+
+    test("a container is required although it has no job flag", async () => {
+        const created = await servers.createServer("alice", { name: "vps-container" });
+        const [projectId] = await R.knex("server_project").insert({
+            server_id: created.server.id,
+            name: "web",
+            rules: JSON.stringify([{ type: "container", pattern: "web-*" }]),
+            priority: 1,
+        });
+        const ts = Math.floor(Date.now() / 1000) - 300;
+        const container = (name) => ({ kind: "docker", name, state: "running", job: null, cpu_millicores: 5, mem_bytes: 50 });
+
+        await postIngest(makePayload(ts, [container("web-app"), container("web-db")]), { authToken: created.token });
+        await postIngest(makePayload(ts + 30, [container("web-app")]), { authToken: created.token });
+        const last = await R.knex("server_event").where({ project_id: projectId, kind: "status" }).orderBy("id", "desc").first();
+        assert.strictEqual(last.detail, "down: Missing: web-db");
+    });
+
+    test("a report that says a unit is not a job clears a stored job flag", async () => {
+        const created = await servers.createServer("alice", { name: "vps-job-cleared" });
+        const ts = Math.floor(Date.now() / 1000) - 120;
+        const where = { server_id: created.server.id, name: "clamav-daemon.service" };
+        const daemon = { kind: "systemd", name: "clamav-daemon.service", state: "running", cpu_millicores: 5, mem_bytes: 50 };
+
+        await postIngest(makePayload(ts, [{ ...daemon, job: true }]), { authToken: created.token });
+        assert.ok((await R.knex("server_workload").where(where).first()).job);
+        await postIngest(makePayload(ts + 30, [{ ...daemon, job: false }]), { authToken: created.token });
+        assert.ok(!(await R.knex("server_workload").where(where).first()).job);
+    });
+
+    test("a timer job is down from its failure until a good run, not between runs or while it retries", async () => {
+        const created = await servers.createServer("alice", { name: "vps-job-failure" });
+        const [projectId] = await R.knex("server_project").insert({
+            server_id: created.server.id,
+            name: "cron",
+            rules: JSON.stringify([{ type: "unit", pattern: "cron-*" }]),
+            priority: 1,
+        });
+        const ts = Math.floor(Date.now() / 1000) - 300;
+        const api = { kind: "systemd", name: "cron-api.service", state: "running", job: false, cpu_millicores: 10, mem_bytes: 100 };
+        const job = (state) => ({ kind: "systemd", name: "cron-sync.service", state, job: true, cpu_millicores: 0, mem_bytes: 0 });
+
+        const samples = [
+            [api, job("stopped")], // caught as it finished
+            [api, job("failed")],
+            [api, job("running")], // tries again
+            [api, job("failed")],
+            [api], // the next run worked
+            [api, job("running")],
+        ];
+        for (const [i, workloads] of samples.entries()) {
+            await postIngest(makePayload(ts + i * 30, workloads), { authToken: created.token });
+        }
+
+        const events = await R.knex("server_event").where({ project_id: projectId, kind: "status" }).orderBy("id", "asc");
+        assert.deepStrictEqual(
+            events.map((ev) => ev.detail),
+            ["up: All workloads running", "down: Not running: cron-sync.service (failed)", "up: All workloads running"]
+        );
+    });
+
+    test("a failed unit that was retired stays retired until it runs again", async () => {
+        const created = await servers.createServer("alice", { name: "vps-retired-failure" });
+        const [projectId] = await R.knex("server_project").insert({
+            server_id: created.server.id,
+            name: "old",
+            rules: JSON.stringify([{ type: "unit", pattern: "old-*" }]),
+            priority: 1,
+        });
+        const ts = Math.floor(Date.now() / 1000) - 300;
+        const where = { server_id: created.server.id, name: "old-web.service" };
+        const api = { kind: "systemd", name: "old-api.service", state: "running", job: false, cpu_millicores: 10, mem_bytes: 100 };
+        const web = (state) => ({ kind: "systemd", name: "old-web.service", state, job: false, cpu_millicores: 0, mem_bytes: 0 });
+        const latest = () => R.knex("server_event").where({ project_id: projectId, kind: "status" }).orderBy("id", "desc").first();
+
+        await postIngest(makePayload(ts, [api, web("failed")]), { authToken: created.token });
+        assert.match((await latest()).detail, /^down/);
+
+        await R.knex("server_workload").where(where).update({ retired: true });
+        await postIngest(makePayload(ts + 30, [api, web("failed")]), { authToken: created.token });
+        assert.match((await latest()).detail, /^up/);
+        assert.ok((await R.knex("server_workload").where(where).first()).retired);
+
+        await postIngest(makePayload(ts + 60, [api, web("running")]), { authToken: created.token });
+        assert.ok(!(await R.knex("server_workload").where(where).first()).retired);
+    });
+
     test("61st failed token attempt from the same IP in a minute returns 429 with Retry-After", async () => {
         let clockMs = 1700000000000;
         const app = express();

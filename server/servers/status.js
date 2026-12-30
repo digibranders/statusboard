@@ -29,7 +29,7 @@ function truncateReason(reason) {
 /**
  * Derive a project's current status and reason from matched workloads and registry state.
  * @param {object} input Status inputs
- * @param {{key: string, state: string}[]} input.matched Matched workloads in the latest sample
+ * @param {{key: string, state: string, job?: ?boolean}[]} input.matched Matched workloads in the latest sample
  * @param {string[]} input.registered Non-retired registered workload keys assigned to the project
  * @param {number} input.restartsLast10m Restart count observed over the last 10 minutes
  * @param {boolean} input.newOom Whether an OOM kill occurred recently
@@ -59,7 +59,9 @@ function deriveProjectStatus({ matched, registered, restartsLast10m, newOom, ser
 
     const notRunning = [];
     for (const item of matched || []) {
-        if (item.state !== "running") {
+        // A stopped timer job has finished: the agent caught it between its last work and its exit
+        const finished = item.job && item.state === "stopped";
+        if (item.state !== "running" && !finished) {
             notRunning.push(`${displayName(item.key)} (${item.state})`);
         }
     }
