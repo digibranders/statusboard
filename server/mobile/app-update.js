@@ -12,6 +12,7 @@ const APP_RELEASES_REPO = "digibranders/statusboard-app";
 const RELEASES_URL = `https://api.github.com/repos/${APP_RELEASES_REPO}/releases?per_page=100`;
 const TAG_PREFIX = "app-v";
 const CACHE_MS = 60 * 60 * 1000;
+const CHECK_INTERVAL_MS = 10 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 15 * 1000;
 const NOTES_MAX_LENGTH = 2000;
 const ANNOUNCED_SETTING_KEY = "mobileAppUpdateAnnounced";
@@ -135,7 +136,7 @@ function createAppUpdateChecker(deps = {}) {
     let inFlight = null;
 
     /**
-     * A failed check keeps the last good release and still counts as a check, so GitHub is not asked again for an hour.
+     * A failed check keeps the last good release and still counts as a check, so GitHub is not asked again right away.
      * @returns {Promise<?AppUpdate>} Latest release after the check
      */
     async function refresh() {
@@ -169,7 +170,8 @@ function createAppUpdateChecker(deps = {}) {
      * @returns {Promise<number>} How many accounts were sent the notice
      */
     async function checkAndAnnounce() {
-        const found = await getLatest();
+        // Never the cached answer: it can be just under one interval old, which would skip every other check
+        const found = await getLatest(0);
         if (!found) {
             return 0;
         }
@@ -202,7 +204,7 @@ function createAppUpdateChecker(deps = {}) {
 let defaultChecker = null;
 
 /**
- * @returns {ReturnType<typeof createAppUpdateChecker>} The checker shared by the route and the hourly check
+ * @returns {ReturnType<typeof createAppUpdateChecker>} The checker shared by the route and the regular check
  */
 function getDefaultAppUpdateChecker() {
     defaultChecker ??= createAppUpdateChecker();
@@ -210,7 +212,7 @@ function getDefaultAppUpdateChecker() {
 }
 
 /**
- * Checks for a new app release now and then every hour. Call once after the server is listening.
+ * Checks for a new app release now and then every ten minutes. Call once after the server is listening.
  * @returns {void}
  */
 function startAppUpdateChecks() {
@@ -219,13 +221,14 @@ function startAppUpdateChecks() {
             .checkAndAnnounce()
             .catch((error) => log.info("app-update", "Update check failed:", error.message));
     void check();
-    setInterval(check, CACHE_MS).unref();
+    setInterval(check, CHECK_INTERVAL_MS).unref();
 }
 
 module.exports = {
     ANNOUNCED_SETTING_KEY,
     APP_RELEASES_REPO,
     CACHE_MS,
+    CHECK_INTERVAL_MS,
     createAppUpdateChecker,
     getDefaultAppUpdateChecker,
     isNewerVersion,
