@@ -389,6 +389,11 @@ export default {
     min-width: 0;
 }
 
+/* The daily bars cannot shrink below one pixel each, so keep today's bar inside the card */
+.ui-pgl__hb-col:has(.ui-days) {
+    min-width: min-content;
+}
+
 .ui-pgl__info {
     display: flex;
     align-items: center;
@@ -455,6 +460,14 @@ export default {
 
     .ui-pgl__hb-col {
         flex-basis: 25%;
+    }
+}
+
+/* On a phone the daily bars get the full width, so a finger can hit a day */
+@media (max-width: 550px) {
+    .ui-pgl__row:has(.ui-days) {
+        flex-direction: column;
+        align-items: stretch;
     }
 }
 </style>

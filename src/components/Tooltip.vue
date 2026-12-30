@@ -54,12 +54,18 @@ export default {
             default: "below",
             validator: (value) => ["above", "below"].includes(value),
         },
+        /** Pixels from the tooltip's centre to its target, when the tooltip was moved to fit the screen */
+        arrowOffset: {
+            type: Number,
+            default: 0,
+        },
     },
     computed: {
         tooltipStyle() {
             return {
                 left: this.x + "px",
                 top: this.y + "px",
+                "--tooltip-arrow-offset": this.arrowOffset + "px",
             };
         },
 
@@ -112,16 +118,20 @@ export default {
 </script>
 
 <style scoped>
+/* The build mirrors CSS for right-to-left languages but not the inline left, so transform must not be mirrored either */
 .tooltip-wrapper {
     position: fixed;
     z-index: 80;
     pointer-events: none;
+
+    /* rtl:ignore */
     transform: translateX(-50%);
     animation: tooltip-fade-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .tooltip-wrapper.tooltip-above {
-    transform: translateX(-50%) translateY(-8px);
+    /* rtl:ignore */
+    transform: translateX(-50%) translateY(-100%);
 }
 
 .tooltip-wrapper.tooltip-above .tooltip-content::before {
@@ -154,6 +164,11 @@ export default {
     height: 2px;
     background: var(--surface-overlay);
     top: -1px;
+}
+
+.tooltip-content::before,
+.tooltip-arrow {
+    translate: var(--tooltip-arrow-offset) 0;
 }
 
 .tooltip-status {
@@ -238,12 +253,12 @@ export default {
 @keyframes tooltip-fade-in {
     from {
         opacity: 0;
-        transform: translateX(-50%) translateY(4px);
+        translate: 0 4px;
     }
 
     to {
         opacity: 1;
-        transform: translateX(-50%) translateY(0);
+        translate: 0 0;
     }
 }
 

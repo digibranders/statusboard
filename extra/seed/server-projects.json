@@ -162,30 +162,30 @@
                     ]
                 },
                 {
-                    "name": "iDraft",
+                    "name": "checknext",
                     "rules": [
-                        { "type": "unit", "pattern": "idraft-*" }
+                        { "type": "unit", "pattern": "checknext-*" }
                     ],
                     "apps": [
                         {
                             "name": "Api",
                             "url": "https://app.checknext.io",
-                            "rules": [{ "type": "unit", "pattern": "idraft-api.service" }]
+                            "rules": [{ "type": "unit", "pattern": "checknext-api.service" }]
                         },
                         {
                             "name": "Web",
                             "url": "https://app.checknext.io",
-                            "rules": [{ "type": "unit", "pattern": "idraft-web.service" }]
+                            "rules": [{ "type": "unit", "pattern": "checknext-web.service" }]
                         },
                         {
                             "name": "Worker",
                             "url": null,
-                            "rules": [{ "type": "unit", "pattern": "idraft-worker.service" }]
+                            "rules": [{ "type": "unit", "pattern": "checknext-worker.service" }]
                         },
                         {
                             "name": "Cache",
                             "url": null,
-                            "rules": [{ "type": "unit", "pattern": "redis-server@idraft.service" }]
+                            "rules": [{ "type": "unit", "pattern": "redis-server@checknext.service" }]
                         }
                     ]
                 },

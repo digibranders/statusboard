@@ -9,7 +9,7 @@ const { downtimes, outagesCsv, promiseOf, summarizeOutages } = require("../../sr
 const { guardLogo, mayView, nextPassword, unlock } = require("../../server/status-pages/access");
 const subscribers = require("../../server/status-pages/subscribers");
 const { postUpdate } = require("../../server/status-pages/updates");
-const { dailyUptime } = require("../../server/status-pages/daily");
+const { dailyStats } = require("../../server/status-pages/daily");
 const { buildReport, runBrandReports, saveBrandReport } = require("../../server/reports/brand-reports");
 const { toHtml } = require("../../server/reports/mail");
 const { Settings } = require("../../server/settings");
@@ -203,10 +203,53 @@ describe("Client pages", () => {
             { monitor_id: monitorId, timestamp: today, ping: 1, up: 3, down: 1 },
             { monitor_id: monitorId, timestamp: today - 200 * 86400, ping: 1, up: 1, down: 0 },
         ]);
-        const days = (await dailyUptime([monitorId], now))[monitorId];
+        const days = (await dailyStats([monitorId], now))[monitorId];
         assert.strictEqual(days.length, 90);
-        assert.strictEqual(days[89], 0.75);
+        assert.deepStrictEqual(days[89], { uptime: 0.75, checks: 4, failed: 1, ping: 1, downMs: 0, outages: [] });
         assert.strictEqual(days.filter((day) => day !== null).length, 1);
+    });
+
+    test("daily bars carry the outages of each day, without their cause", async () => {
+        const now = at("2026-12-20T12:00:00");
+        const today = at("2026-12-20T00:00:00") / 1000;
+        const day = (daysAgo, down) => ({
+            monitor_id: monitorId,
+            timestamp: today - daysAgo * 86400,
+            ping: daysAgo === 2 ? 0 : 45.6,
+            up: 100,
+            down,
+        });
+        await R.knex("stat_daily").insert([day(0, 5), day(1, 5), day(2, 5), day(3, 0)]);
+        const row = (kind, startedAt, resolvedAt) => ({
+            outage_key: `${monitorId}@${startedAt}`,
+            monitor_id: monitorId,
+            kind,
+            cause: "connect ECONNREFUSED 10.0.0.5",
+            started_at: startedAt,
+            resolved_at: resolvedAt,
+        });
+        await R.knex("outage").insert([
+            // Ends just after midnight on a day whose checks all passed
+            row("down", "2026-12-16 23:50:00.000", "2026-12-17 00:00:30.000"),
+            // Slow is not down
+            row("slow", "2026-12-18 08:00:00.000", "2026-12-18 09:00:00.000"),
+            // Belongs to both days, each with its own share of the downtime
+            row("down", "2026-12-19 23:50:00.000", "2026-12-20 00:05:00.000"),
+            // Still open
+            row("down", "2026-12-20 11:30:00.000", null),
+        ]);
+
+        const days = (await dailyStats([monitorId], now))[monitorId];
+        const overnight = { from: at("2026-12-19T23:50:00"), to: at("2026-12-20T00:05:00") };
+        assert.deepStrictEqual(days[86].outages, []);
+        assert.deepStrictEqual(days[87].outages, []);
+        assert.strictEqual(days[87].ping, null);
+        assert.deepStrictEqual(days[88].outages, [overnight]);
+        assert.strictEqual(days[88].downMs, 10 * 60000);
+        assert.deepStrictEqual(days[89].outages, [overnight, { from: at("2026-12-20T11:30:00"), to: null }]);
+        assert.strictEqual(days[89].downMs, 35 * 60000);
+        assert.strictEqual(days[89].ping, 46);
+        assert.ok(!JSON.stringify(days).includes("ECONNREFUSED"));
     });
 
     /**

@@ -43,5 +43,10 @@
         "project": "OyeChats",
         "slug": "oyechats",
         "iconUrl": "https://cdn.oyechats.com/status-board/icons/oyechats.png"
+    },
+    {
+        "project": "checknext",
+        "slug": "checknext",
+        "iconUrl": "https://cdn.oyechats.com/status-board/icons/checknext.png"
     }
 ]
