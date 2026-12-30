@@ -106,11 +106,15 @@ there. Every screen uses the `Screen` primitive, which owns safe areas, scrollin
 
 ## Releasing the Android app
 
-A tag named `app-v<version>` builds the production APK on EAS and attaches it to a release in the public repository `digibranders/statusboard-app` (workflow `.github/workflows/app-release.yml`). That repository holds releases only, so phones can download the app while the source is private. A merge to `main` that changes `mobile/` does the same and raises the version by itself.
+A tag named `app-v<version>` builds the production APK on the GitHub runner and attaches it to a release in the public repository `digibranders/statusboard-app` (workflow `.github/workflows/app-release.yml`). That repository holds releases only, so phones can download the app while the source is private. A merge to `main` that changes `mobile/` does the same and raises the version by itself.
 
 1. Set `version` in `mobile/app.config.ts` and commit it to `main`.
 2. Tag and push: `git tag app-v0.1.0 && git push origin app-v0.1.0`. The tag must match the version or the job stops before building.
-3. The workflow waits for the EAS build, downloads the APK and publishes the release with the APK and its SHA-256 file.
+3. The workflow builds the APK and publishes the release with the APK and its SHA-256 file.
+
+To try a build without publishing it, run the workflow by hand on `development`: `gh workflow run app-release.yml --ref development`. The APK stays on the run page for three days.
+
+The build uses `eas build --local`, so it does not count towards Expo's monthly builds. Expo only supplies the signing key, which every update needs: Android refuses an update signed with a different one.
 
 One-time setup, in this order. The server and the download page read the new repository as soon as they are deployed, so finish it before merging to `main`:
 
@@ -124,5 +128,6 @@ One-time setup, in this order. The server and the download page read the new rep
 
 3. Create a fine-grained GitHub token for `digibranders/statusboard-app` only, with Contents: read and write, and add it as the `APP_RELEASES_TOKEN` repository secret. Renew it before it expires, or releases stop.
 4. Add an Expo access token as the `EXPO_TOKEN` repository secret.
+5. Add the Firebase file as a secret: `gh secret set GOOGLE_SERVICES_JSON --repo digibranders/statusboard < mobile/google-services.json`. The workflow stops without it, because the app would build but get no alerts.
 
 The production build uses the `production` profile in `mobile/eas.json`, which prefills the Connect screen with the production server address.

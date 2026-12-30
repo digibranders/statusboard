@@ -1,13 +1,15 @@
 name: App Release
 
-# Builds the Android app on EAS and attaches the APK to a GitHub release in the public repository APP_RELEASES_REPO.
+# Builds the Android app on the GitHub runner and attaches the APK to a release in the public repository APP_RELEASES_REPO.
 #   Merge to main touching mobile/**        -> auto-bumps patch version if needed, builds APK, commits bump to main, and creates app-v<version> release
 #   app-v<version> tag pushed by hand       -> releases that exact version (must match mobile/app.config.ts)
-#   Run workflow by hand (workflow_dispatch) -> builds and releases the next available version
+#   Run workflow by hand on main            -> builds and releases the next available version
+#   Run workflow by hand on another branch  -> test build: keeps the APK on the run page and publishes nothing
 #
-# Setup, once (mobile/README.md): add two repository secrets (Settings, Secrets and variables, Actions).
-#   EXPO_TOKEN          Expo access token of the account that owns the project (expo.dev, Account settings, Access tokens)
-#   APP_RELEASES_TOKEN  fine-grained GitHub token for APP_RELEASES_REPO only, with Contents: read and write
+# Setup, once (mobile/README.md): add three repository secrets (Settings, Secrets and variables, Actions).
+#   EXPO_TOKEN            Expo access token of the account that owns the project and holds the app's signing key
+#   GOOGLE_SERVICES_JSON  contents of the Firebase file google-services.json
+#   APP_RELEASES_TOKEN    fine-grained GitHub token for APP_RELEASES_REPO only, with Contents: read and write
 
 on:
   push:
@@ -37,6 +39,7 @@ jobs:
       EAS_CLI: eas-cli@27.11.0
       GH_TOKEN: ${{ github.token }}
       APP_RELEASES_REPO: digibranders/statusboard-app
+      PUBLISH: ${{ github.ref == 'refs/heads/main' || github.ref_type == 'tag' }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,6 +47,19 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+
+      # Without the Firebase file the app still builds, but phones that install it get no alerts
+      - name: Check the build secrets
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          for name in EXPO_TOKEN GOOGLE_SERVICES_JSON; do
+            if [ -z "${!name}" ]; then
+              echo "The ${name} repository secret is not set (mobile/README.md)" >&2
+              exit 1
+            fi
+          done
 
       # Without a release there, the current version would look unreleased and be built again under the same number
       - name: Check the releases repository
@@ -160,39 +176,30 @@ jobs:
         if: env.RELEASE == 'true'
         run: npm ci --include=dev
 
-      - name: Build on EAS
+      # --local builds on this machine, so it does not use Expo's monthly builds. Expo only supplies the signing key.
+      - name: Build the APK
         if: env.RELEASE == 'true'
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          FIREBASE_CONFIG: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          if [ -z "${EXPO_TOKEN}" ]; then
-            echo "The EXPO_TOKEN repository secret is not set" >&2
-            exit 1
-          fi
-          npx --yes "${EAS_CLI}" build --platform android --profile production --non-interactive --wait --json > build.json
-
-      - name: Read the build result
-        if: env.RELEASE == 'true'
-        run: |
-          node -e '
-            const builds = JSON.parse(require("fs").readFileSync("build.json", "utf8"));
-            const build = Array.isArray(builds) ? builds[0] : builds;
-            if (!build || build.status !== "FINISHED" || !build.artifacts || !build.artifacts.buildUrl) {
-              console.error("EAS build did not finish: " + JSON.stringify({ id: build && build.id, status: build && build.status }));
-              process.exit(1);
-            }
-            const details = "https://expo.dev/accounts/digibrander/projects/status-board/builds/" + build.id;
-            require("fs").appendFileSync(process.env.GITHUB_ENV, "APK_URL=" + build.artifacts.buildUrl + "\nBUILD_URL=" + details + "\n");
-          '
-
-      - name: Download the APK
-        if: env.RELEASE == 'true'
-        run: |
-          curl -fL --retry 3 -o "statusboard-${TAG}.apk" "${APK_URL}"
+          # app.config.ts reads the file from this path. Git ignores a copy in mobile/, so the build would not see it there.
+          export GOOGLE_SERVICES_JSON="${RUNNER_TEMP}/google-services.json"
+          printf '%s' "${FIREBASE_CONFIG}" > "${GOOGLE_SERVICES_JSON}"
+          npx --yes "${EAS_CLI}" build --platform android --profile production --local --non-interactive \
+            --output "${PWD}/statusboard-${TAG}.apk"
           sha256sum "statusboard-${TAG}.apk" > "statusboard-${TAG}.apk.sha256"
           # Same file under a fixed name, so the latest link on the status page never changes
           cp "statusboard-${TAG}.apk" statusboard.apk
           ls -l "statusboard-${TAG}.apk"
+
+      - name: Keep the test build
+        if: env.RELEASE == 'true' && env.PUBLISH != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: statusboard-${{ env.TAG }}-test
+          path: mobile/statusboard-${{ env.TAG }}.apk
+          retention-days: 3
 
       - name: Commit bumped version to main
         if: env.RELEASE == 'true' && env.BUMPED == 'true' && github.ref == 'refs/heads/main'
@@ -207,7 +214,7 @@ jobs:
           echo "TARGET_SHA=$(git rev-parse HEAD)" >> "${GITHUB_ENV}"
 
       - name: Create the release
-        if: env.RELEASE == 'true'
+        if: env.RELEASE == 'true' && env.PUBLISH == 'true'
         env:
           GH_TOKEN: ${{ secrets.APP_RELEASES_TOKEN }}
         run: |
@@ -217,9 +224,9 @@ jobs:
             "statusboard-${TAG}.apk.sha256" \
             --repo "${APP_RELEASES_REPO}" \
             --title "Statusboard app ${VERSION}" \
-            --notes "Android app ${VERSION}, built on EAS with the production profile. Details: ${BUILD_URL}"
+            --notes "Android app ${VERSION}"
 
       # The release lives in another repository, so this tag is what ties the version to its source
       - name: Tag the source commit
-        if: env.RELEASE == 'true' && github.ref_type != 'tag'
+        if: env.RELEASE == 'true' && env.PUBLISH == 'true' && github.ref_type != 'tag'
         run: git push origin "${TARGET_SHA:-${GITHUB_SHA}}:refs/tags/${TAG}"
