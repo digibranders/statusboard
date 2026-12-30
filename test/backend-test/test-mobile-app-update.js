@@ -15,6 +15,7 @@ const {
     isNewerVersion,
     pickLatestAppRelease,
     CACHE_MS,
+    CHECK_INTERVAL_MS,
 } = require("../../server/mobile/app-update");
 const { buildUpdateSpec, buildAndroidMessage, presentationFor } = require("../../server/mobile/push-payload");
 
@@ -115,6 +116,7 @@ function fakeChecker(overrides = {}) {
     const state = {
         now: 1_000_000,
         fetches: 0,
+        fetchTakes: 0,
         releases: [release("app-v1.0.0", appAssets("1.0.0"))],
         fetchError: null,
         announced: null,
@@ -126,6 +128,7 @@ function fakeChecker(overrides = {}) {
     const checker = createAppUpdateChecker({
         fetchReleases: async () => {
             state.fetches += 1;
+            state.now += state.fetchTakes;
             if (state.fetchError) {
                 throw state.fetchError;
             }
@@ -216,6 +219,20 @@ describe("app update announcement", () => {
         assert.strictEqual(state.sends[0].spec.type, "notice");
         assert.strictEqual(state.sends[0].spec.payload.kind, "update");
         assert.strictEqual(state.sends[0].spec.payload.version, "1.1.0");
+    });
+
+    test("asks GitHub at every check, so a new version never waits for a second one", async () => {
+        const { checker, state } = fakeChecker();
+        state.announced = "1.0.0";
+        // GitHub takes a moment to answer, so the answer is not quite one interval old at the next check
+        state.fetchTakes = 300;
+        const start = state.now;
+        await checker.checkAndAnnounce();
+
+        state.releases = [release("app-v1.1.0", appAssets("1.1.0"))];
+        state.now = start + CHECK_INTERVAL_MS;
+        await checker.checkAndAnnounce();
+        assert.deepStrictEqual(state.saves, ["1.1.0"]);
     });
 
     test("does not push the same version twice", async () => {
