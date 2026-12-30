@@ -535,7 +535,7 @@
                     :show-tags="config.showTags"
                     :show-certificate-expiry="config.showCertificateExpiry"
                     :show-only-last-heartbeat="config.showOnlyLastHeartbeat"
-                    :daily="config.showDailyBars ? dailyList : null"
+                    :daily="config.showDailyBars ? dailyStats : null"
                 />
             </div>
 
@@ -756,7 +756,7 @@ export default {
             incidentHistoryNextCursor: null,
             incidentHistoryHasMore: false,
             locked: false,
-            dailyList: null,
+            dailyStats: null,
             updatingId: null,
             updateSaving: false,
         };
@@ -1185,7 +1185,7 @@ export default {
                     if (!res) {
                         return;
                     }
-                    this.dailyList = res.data.dailyList;
+                    this.dailyStats = res.data.dailyStats;
                     const { heartbeatList, uptimeList } = res.data;
 
                     this.$root.heartbeatList = heartbeatList;

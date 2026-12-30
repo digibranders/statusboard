@@ -10,7 +10,7 @@ const { UptimeCalculator } = require("../uptime-calculator");
 
 const { findPage, guard, guardData, unlock } = require("../status-pages/access");
 const { confirmSubscriber, findSubscriber, subscribe, unsubscribe } = require("../status-pages/subscribers");
-const { dailyUptime } = require("../status-pages/daily");
+const { dailyStats } = require("../status-pages/daily");
 const { StatusboardRateLimiter } = require("../rate-limiter");
 
 let router = express.Router();
@@ -115,7 +115,7 @@ router.get("/api/status-page/heartbeat/:slug", guardData, cache("1 minutes"), as
         response.json({
             heartbeatList,
             uptimeList,
-            dailyList: await dailyUptime(monitorIDList),
+            dailyStats: await dailyStats(monitorIDList),
         });
     } catch (error) {
         sendHttpError(response, error.message);
